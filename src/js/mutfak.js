@@ -17,13 +17,26 @@ var Mutfak = (function(){
      Gövde satır satır: sırtta gölge, ortada turuncu, önde krem göğüs; ışık sağ üstten (sprite gibi dış çizgi yok) */
   var FP = { e: '#e4722c', f: '#c85422', g: '#f29242', i: '#9e3c1c', b: '#f4e7cd', c: '#d9c3a3', d: '#422823' }, CU = ['#f0a060', '#b8642a', '#7a3a18', '#3a1a0a'], SOUP = '#d8682a';
   function body(){
-    for(var y = 20; y <= RIM; y++){ var u = (y - 20) / (RIM - 20), L = CX - 6 - Math.round(u * 6), R = CX + 6 + Math.round(u * 4);
-      r(L, y, R - L + 1, 1, FP.e); r(L, y, 2, 1, FP.i); r(L + 2, y, 1, 1, FP.f); r(R, y, 1, 1, FP.g);
-      var bx = CX + 1 - Math.round(u * 2), bw = 5 + Math.round(u * 2); r(bx, y, bw, 1, y > RIM - 4 ? FP.c : FP.b); r(bx, y, 1, 1, FP.c); }
+    /* sırtta koyu kenar + gölge, ortada turuncu, sağ omuzda ışık, önde krem göğüs (kürk kenarı tırtıklı); kürk benekleri sprite'taki doku gibi */
+    for(var y = 20; y <= RIM; y++){ var u = (y - 20) / (RIM - 20), top = Math.max(0, 3 - (y - 20)), L = CX - 7 - Math.round(u * 5) + top, R = CX + 7 + Math.round(u * 3) - top, x;
+      r(L, y, R - L + 1, 1, FP.e); r(L, y, 1, 1, FP.i); r(L + 1, y, 1, 1, FP.i); r(L + 2, y, 2, 1, FP.f); r(R, y, 1, 1, FP.g);
+      if(y < 28) for(x = CX + 1; x < CX + 5; x++) if(hash(y * 5 + x) > .35) r(x, y, 1, 1, FP.g);
+      for(x = L + 4; x < R - 1; x++){ var h = hash(y * 31 + x * 7); if(h > .93) r(x, y, 1, 1, FP.f); else if(h < .05) r(x, y, 1, 1, FP.g); }
+      var bx = CX + 1 - Math.round(u * 3) + (hash(y * 3) > .6 ? -1 : 0), bw = R - bx - (u > .75 ? 0 : 1);
+      if(y >= 22){ r(bx, y, bw, 1, y > RIM - 4 ? FP.c : FP.b); r(bx, y, 1, 1, FP.c); if(hash(y * 13) > .5) r(bx + 2, y, 1, 1, FP.c); } }
+    r(CX - 3, 19, 8, 2, FP.b); r(CX - 3, 19, 2, 1, FP.c);   // boyun tüyü, başın altında
   }
-  function tail(T){   // tencerenin ve gövdenin arkasında, solda sallanır; ucu krem
-    for(var j = 0; j < 14; j++){ var x = CX - 8 - j * 1.1, y = RIM - 3 - j * j / 16 + Math.sin(T * 2.2 + j * .3) * j / 7, w = j < 3 ? 4 : j < 11 ? 5 : 4;
-      r(x - 1, y, w, 3, j > 10 ? FP.b : FP.e); r(x - 1, y + 2, w, 1, j > 10 ? FP.c : FP.f); if(j > 3 && j < 11) r(x + w - 2, y, 1, 1, FP.g); }
+  function tail(T){   // gövdenin arkasında yukarı kıvrılan gür kuyruk; ucu krem, hafifçe sallanır
+    var N = 26, k, t, sw = Math.sin(T * 2.2), cx, cy, rd;
+    for(var pass = 0; pass < 4; pass++) for(k = 0; k <= N; k++){
+      t = k / N; cx = CX - 8 - 13 * Math.sin(t * 1.5) + sw * 2.5 * t * t; cy = RIM - 7 - 25 * t + 4 * Math.sin(t * 3.1) + sw * t;
+      rd = 2.2 + 5.2 * Math.pow(Math.sin(Math.PI * Math.min(1, t * .85 + .12)), .8);
+      var tip = t > .8;
+      if(pass === 0) ell(cx, cy, rd + 1, rd + 1, tip ? FP.c : FP.i);                       // koyu kenar
+      else if(pass === 1) ell(cx, cy, rd, rd, tip ? FP.b : FP.e);                         // dolgu
+      else if(pass === 2 && !tip) ell(cx - rd * .25, cy + rd * .35, rd * .6, rd * .6, FP.f);   // alt gölge
+      else if(pass === 3 && !tip && k % 2) r(cx + rd * .3, cy - rd * .6, Math.max(1, rd * .4), 1, FP.g);   // üst ışık
+    }
   }
 
   /* malzemeler (7x7) ve seviyeye göre hangileri belirir */
@@ -57,9 +70,10 @@ var Mutfak = (function(){
       if(q < .8) r(bx, RIM - 1, q < .4 ? 1 : 2, 1, '#ffb070'); else { r(bx - 1, RIM - 2, 1, 1, '#ffe0b0'); r(bx + 2, RIM - 2, 1, 1, '#ffe0b0'); } }
     var tip = [CX + c * 8, RIM - 1], gr = [CX - 2 + c * 4, 32 + Math.sin(a)];   // kepçe: ucu çorbada daire çizer, patiler sapta
     line(gr[0] + (gr[0] - tip[0]) * .3, gr[1] - (tip[1] - gr[1]) * .3, tip[0], tip[1], 2, '#a8743a');
-    line(CX - 5, 25, CX - 8, 30, 2, FP.i); line(CX - 8, 30, gr[0], gr[1], 2, FP.f);            // arkadaki kol gölgede, patiler koyu (sprite'taki ayaklar gibi)
-    line(CX + 4, 25, CX + 8, 30, 2, FP.e); line(CX + 8, 30, gr[0] + 1, gr[1] + 2, 2, FP.e); r(CX + 4, 25, 2, 1, FP.g);   // öndeki kol, omzunda ışık
-    r(gr[0] - 1, gr[1] - 1, 3, 3, FP.d); r(gr[0], gr[1] + 2, 3, 3, FP.d);
+    line(CX - 6, 25, CX - 9, 30, 3, FP.i); line(CX - 9, 30, gr[0], gr[1], 3, FP.f);               // arkadaki kol gölgede
+    line(CX + 4, 25, CX + 9, 30, 3, FP.e); line(CX + 9, 30, gr[0] + 1, gr[1] + 2, 3, FP.e);       // öndeki kol
+    line(CX + 4, 25, CX + 9, 29, 1, FP.g); line(CX + 9, 29, gr[0] + 1, gr[1] + 1, 1, FP.g);       // omuzdan ele ışık
+    r(gr[0] - 1, gr[1] - 1, 4, 4, FP.d); r(gr[0], gr[1] + 2, 4, 3, FP.d); r(gr[0], gr[1] - 1, 2, 1, '#6b3a2c');   // patiler koyu (sprite'taki ayaklar gibi)
     items.forEach(function(it, n){   // belirir (büyü ışıltısı), havada süzülür, sırası gelince tencereye kavis çizerek iner
       var t = T - it.a; if(t < 0) return;
       if(T < it.f){
