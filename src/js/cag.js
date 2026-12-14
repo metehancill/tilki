@@ -498,7 +498,11 @@ var Cag = (function(){
   /* tema paketinin çağ manzaraları (yalnız son boyut tutulur) */
   function build(id, SW, SH){
     var key = id + SW + 'x' + SH;
-    if(key !== cacheKey){ cache = ERAS[id].map(function(e){ return e.ciz(SW, SH); }); cacheKey = key; }
+    if(key !== cacheKey){
+      /* manzaralar ilk görüldüğünde çizilir (8 çağı baştan çizmek oyunu açarken takılıyordu); sahne dizisi yine sc[i] ile okunur */
+      var list = ERAS[id]; cache = new Array(list.length); cacheKey = key;
+      list.forEach(function(e, i){ var v = null; Object.defineProperty(cache, i, { enumerable: true, get: function(){ return v || (v = e.ciz(SW, SH)); } }); });
+    }
     return cache;
   }
   function hatCanvas(name){

@@ -250,7 +250,7 @@ var Stage = (function(){
      Süre kısaldıkça ve yol uzadıkça hız artar: pas/süre doldu < yaygın < tanıdık < nadir < çok nadir < editörün seçimi */
   var GAIT = ['walk', 'run', 'sprint'];
   var GO = [[1.05, 2, 'walk'], [1.25, 1.6, 'walk'], [1.65, 1.3, 'run'], [2.2, 1.15, 'run'], [2.8, 1.05, 'sprint'], [3.4, 1.05, 'sprint']];
-  var s = { cam: 0, camv: 0, fox: 0, f0: 0, f1: 0, ft0: 0, fdur: 1, walk: false, speed: 0, sparks: [], alt: 0, a0: 0, a1: 0, at0: 0, adur: 1, climb: false, py: 0, lead: .22, e: 0, e0: 0, e1: 0, et0: 0, edur: 1, eg: false };
+  var s = { gi: 0, rate: 1, cam: 0, camv: 0, fox: 0, f0: 0, f1: 0, ft0: 0, fdur: 1, walk: false, speed: 0, sparks: [], alt: 0, a0: 0, a1: 0, at0: 0, adur: 1, climb: false, py: 0, lead: .22, e: 0, e0: 0, e1: 0, et0: 0, edur: 1, eg: false };
   function size(){
     var w = window.innerWidth, h = window.innerHeight;
     /* oyunda patika ekranın altına yakın, altındaki cevap kutusu ve yol ölçerine yer kalacak kadar yukarıda (CSS: --py, --pth) */
@@ -292,7 +292,29 @@ var Stage = (function(){
     var b = Math.round(Math.min(4, Math.abs(s.camv) * SC / 700) * 2) / 2;
     if(b !== mb){ mb = b; mbg.setAttribute('stdDeviation', b + ' 0'); track.style.filter = b ? 'url(#mbf)' : ''; }
   }
-  function ease(p){ return p < .5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2; }
+  /* tilkinin, manzaranın ve ışığın ortak ilerleme eğrisi: yumuşak kalkış, sabit hızda yürüyüş, yumuşak duruş (hız eğrisi smoothstep rampaları + düz hat).
+     Eski kübik eğri ortada ortalamanın 3 katına fırlayıp hemen frenliyordu; burada tepe hız ortalamanın ~1,4 katı */
+  var RAMP = .3;
+  function ease(p){
+    var r = RAMP, x;
+    if(p <= 0) return 0; if(p >= 1) return 1;
+    if(p < r){ x = p / r; return r * (x * x * x - x * x * x * x / 2) / (1 - r); }
+    if(p > 1 - r){ x = (1 - p) / r; return 1 - r * (x * x * x - x * x * x * x / 2) / (1 - r); }
+    return (r / 2 + (p - r)) / (1 - r);
+  }
+  /* vites: anlık hıza (ekran genişliği/sn) göre yürü/koş/depar; yükselme ve düşme eşikleri ayrı (titreme yok), cevabın kazandığı yürüyüşü aşmaz.
+     Bacak hızı, vitesin hızına oranla ±%35 değişir: kalkarken yavaş, tam hızda tam. Vites değişince bacaklar kaldığı yerden sürer */
+  var UP = [.75, 1.7], DN = [0, .55, 1.35], NOM = [.5, 1.3, 2.4];
+  function gear(v){
+    var g = s.gi;
+    if(g < 2 && v > UP[g]) g++; else if(g > 0 && v < DN[g]) g--;
+    s.gi = g; var u = Math.min(g, GAIT.indexOf(s.gait));
+    fox(GAIT[u]); rate(Math.max(.65, Math.min(1.35, v / NOM[u])));
+  }
+  function rate(r){
+    r = Math.round(r * 20) / 20; if(r === s.rate) return; s.rate = r;
+    foxEl.getAnimations({ subtree: true }).forEach(function(a){ a.playbackRate = r; });
+  }
   /* ana sayfada yol kendiliğinden yavaşça gece > şafak > sabah > öğle > geri döner */
   function update(dt){
     if(home && auto && !s.climb){ var hp = 1.5 - 1.5 * Math.cos(T / 28 * 6.2832); s.alt += (hp / 3 * ALT_TOP - s.alt) * Math.min(1, dt * 1.5); }
@@ -303,12 +325,13 @@ var Stage = (function(){
       fv = (nf - s.fox) / (dt || 1); s.fox = nf;
       if(p >= 1){ s.walk = false; s.fox = s.f1; fox('rest'); }
       /* vites: anlık hıza göre yürü/koş/depar (ekran genişliği/sn), cevabın kazandığı yürüyüşü (gait) aşmadan; hızlanırken yükselir, varırken düşer */
-      else { var v = fv / W, want = v > 1.5 ? 2 : v > .6 ? 1 : 0; fox(GAIT[Math.min(want, GAIT.indexOf(s.gait))]); }
+      else gear(fv / W);
     }
-    /* kamera tilkiyi gecikmeli izler (kritik sönümlü yay); tilki ekranın ortasından en çok %22 öne geçebilir */
+    /* kamera tilkiyi gecikmeli izler (kritik sönümlü yay); tilki ekranın ortasından yaklaşık %22 öne geçebilir.
+       Sınıra varınca kamera sertçe kilitlenmez, tilkinin hızına yumuşakça eşitlenir (hızda sıçrama yok) */
     var w0 = 3.2, lead = W * s.lead;
     s.camv += (w0 * w0 * (s.fox - s.cam) - 2 * w0 * s.camv) * dt; s.cam += s.camv * dt;
-    if(s.cam < s.fox - lead){ s.cam = s.fox - lead; s.camv = Math.max(s.camv, fv); }
+    if(s.cam < s.fox - lead){ var k = Math.min(1, dt * 9); s.cam += (s.fox - lead - s.cam) * k; s.camv += (Math.max(s.camv, fv) - s.camv) * k; }
     if(Math.abs(s.fox - s.cam) < .05 && Math.abs(s.camv) < 1 && !s.walk){ s.cam = s.fox; s.camv = 0; }
     if(s.climb){
       var q = Math.min(1, (T - s.at0) / s.adur);
@@ -328,7 +351,14 @@ var Stage = (function(){
   /* tilkinin sprite'ı: walk | run | sprint | rest (yürüme karesi, kıpırtısız) */
   function fox(st){
     var f = FOXIMG[st === 'rest' ? 'idle' : st], fw = foxEl.firstElementChild;
-    if(fw.getAttribute('data-st') !== st){ fw.firstElementChild.src = f.u; fw.style.width = kp(f.fw); fw.style.height = kp(f.fh); fw.setAttribute('data-st', st); foxEl.className = 'fox b-' + st; }
+    var old = fw.getAttribute('data-st');
+    if(old !== st){
+      /* yürüyüş vitesleri arasında bacak fazı korunur (kare başa sarmaz); durma/başlama temiz başlar */
+      var ph = -1, gg = GAIT.indexOf(old) >= 0 && GAIT.indexOf(st) >= 0, a0 = gg && fw.firstElementChild.getAnimations()[0];
+      if(a0 && a0.currentTime != null){ var d0 = a0.effect.getComputedTiming().duration; ph = (a0.currentTime % d0) / d0; }
+      fw.firstElementChild.src = f.u; fw.style.width = kp(f.fw); fw.style.height = kp(f.fh); fw.setAttribute('data-st', st); foxEl.className = 'fox b-' + st; s.rate = 1;
+      if(ph >= 0) foxEl.getAnimations({ subtree: true }).forEach(function(a){ a.currentTime = ph * a.effect.getComputedTiming().duration; });
+    }
   }
   /* çağın şapkası: tilkinin başına oturur, karelerde başla birlikte kayar (sahne.css hat-*) */
   function kp(v){ return 'calc(var(--k,2) * ' + v + 'px)'; }
@@ -347,11 +377,13 @@ var Stage = (function(){
     var m = Mutfak.has(id); id = Cag.ERAS[id] ? id : null;
     if(m !== mut){ mut = m; kitchen(); }
     if(id === tema) return;
-    tema = id; s.e = s.e1 = 0; s.eg = false; eras(); hatOn(); if(mut) kitSize(); if(on) draw();   // hatOn --hat'ı siler: mutfakta yeniden kur
+    tema = id; s.e = s.e1 = 0; s.eg = false; eras(); if(id) warm(0); hatOn(); if(mut) kitSize(); if(on) draw();   // hatOn --hat'ı siler: mutfakta yeniden kur
   }
+  /* sıradaki çağın manzarasını (tembel çizilir) araya girmeden önce, boşta hazırla */
+  function warm(q){ setTimeout(function(){ if(scE) scE[q + 2]; }, 60); }
   /* m metredeki çağa geç; dur verilirse o sürede (tilkiyle birlikte; birkaç sınır geçilirse aradakiler de görünür) */
   function setEra(m, dur){
-    if(!tema) return; var q = Cag.at(tema, m);
+    if(!tema) return; var q = Cag.at(tema, m); warm(q);
     if(!dur){ if(!(s.eg && s.e1 === q)){ s.e = s.e1 = q; s.eg = false; } kick(); return; }
     s.e0 = s.e; s.e1 = q; s.et0 = T; s.edur = dur; s.eg = true; kick();
   }
@@ -370,8 +402,9 @@ var Stage = (function(){
   function cook(tier){ kick(); return Mutfak.cook(tier, T); }
   /* cevabın seviyesine göre tilki patikada ilerler; dönen değer süre (sn). Kamera arkadan gelir */
   function travel(tier){
-    var g = GO[tier] || GO[0];
-    s.f0 = s.fox; s.f1 = (s.walk ? s.f1 : s.fox) + Math.round(W * g[0]); s.ft0 = T; s.fdur = g[1]; s.walk = true; s.gait = g[2]; s.lead = tier >= 3 ? .28 : .22; fox('walk'); kick();   // nadir/çok nadirde kamera daha geride: fırlayış büyür
+    var g = GO[tier] || GO[0], was = s.walk;
+    s.f0 = s.fox; s.f1 = (was ? s.f1 : s.fox) + Math.round(W * g[0]); s.ft0 = T; s.fdur = g[1]; s.walk = true; s.gait = g[2]; s.lead = tier >= 3 ? .28 : .22;
+    if(!was){ s.gi = 0; fox('walk'); } kick();   // nadir/çok nadirde kamera daha geride: fırlayış büyür
     return g[1];
   }
   /* tilkinin vardığı (ya da varacağı) dünya konumu: yeni soru kartı buraya konur */
